@@ -1,0 +1,14 @@
+#!/bin/bash
+# Enable / disable the Claude Touch Bar display.
+FLAG="$HOME/.claude/touchbar/disabled"
+APP="$HOME/Applications/ClaudeTouchBar.app"
+case "$1" in
+  on|enable)   rm -f "$FLAG"; pgrep -xq ClaudeTouchBar || open "$APP"; echo "Claude Touch Bar: enabled" ;;
+  off|disable) touch "$FLAG"; echo "Claude Touch Bar: disabled" ;;
+  toggle)      if [ -f "$FLAG" ]; then "$0" on; else "$0" off; fi ;;
+  quit)        pkill -x ClaudeTouchBar; echo "Claude Touch Bar: quit" ;;
+  status|"")   if [ -f "$FLAG" ]; then s=disabled; else s=enabled; fi
+               if pgrep -xq ClaudeTouchBar; then r=running; else r="not running"; fi
+               echo "Claude Touch Bar: $s, app $r"; ls "$HOME/.claude/touchbar/sessions" 2>/dev/null | grep -c json | xargs echo "active sessions:" ;;
+  *) echo "usage: claude-touchbar [on|off|toggle|status|quit]"; exit 1 ;;
+esac
