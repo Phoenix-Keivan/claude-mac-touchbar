@@ -166,7 +166,7 @@ docs/                 screenshots
 
 ## License
 
-[MIT](LICENSE): free to use, modify and share.
+Public domain ([The Unlicense](LICENSE)). Use it, fork it, change it, sell it, do whatever you want. No permission or credit needed.
 
 ## Disclaimer
 
