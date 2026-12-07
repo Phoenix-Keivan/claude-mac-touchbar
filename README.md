@@ -164,6 +164,10 @@ uninstall.sh          remove everything
 docs/                 screenshots
 ```
 
+## License
+
+[MIT](LICENSE): free to use, modify and share.
+
 ## Disclaimer
 
 This is an unofficial community project, not affiliated with or endorsed by Anthropic. It uses private macOS APIs to own the Touch Bar, which a future macOS update could break.
