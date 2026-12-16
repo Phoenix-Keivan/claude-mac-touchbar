@@ -68,6 +68,19 @@ struct Session {
     var active: Bool { ["thinking", "working", "compacting"].contains(state) }
 }
 
+/// Color that stands for a session state (status pill and other-sessions badge).
+func stateColor(_ state: String, pulse: CGFloat) -> NSColor {
+    switch state {
+    case "waiting": return NSColor.systemRed.withAlphaComponent(pulse)
+    case "working": return .systemBlue
+    case "thinking": return claudeOrange
+    case "compacting": return .systemPurple
+    case "done": return NSColor.systemGreen.withAlphaComponent(0.85)
+    case "idle": return NSColor.systemYellow.withAlphaComponent(0.8)
+    default: return NSColor(white: 0.35, alpha: 1)
+    }
+}
+
 struct Question { let q: String; let header: String; let opts: [String]; let multi: Bool }
 
 struct Btn { let label: String; let key: String; let color: NSColor; let action: String }
@@ -90,6 +103,9 @@ func loadSessions() -> [Session] {
         if !processAlive(s.pid) || (s.pid == 0 && now - s.updated > 6 * 3600) {
             try? fm.removeItem(at: url); continue
         }
+        // Hide forgotten sessions (e.g. IDE background processes that never exit). The file stays,
+        // so the session shows up again on its next event.
+        if !s.needsYou && !s.active && now - s.updated > 12 * 3600 { continue }
         out.append(s)
     }
     return out.sorted { $0.updated > $1.updated }
@@ -174,6 +190,20 @@ func drawMascot(at o: NSPoint, p: CGFloat, facing: CGFloat, legFrame: Int, arms:
     }
 }
 
+/// Hammer held at `hand`. Angle in radians: 0 = pointing right, pi/2 = straight up.
+func drawHammer(hand: NSPoint, angle: CGFloat) {
+    NSGraphicsContext.saveGraphicsState()
+    let t = NSAffineTransform()
+    t.translateX(by: hand.x, yBy: hand.y)
+    t.rotate(byRadians: angle)
+    t.concat()
+    NSColor(srgbRed: 0.72, green: 0.52, blue: 0.30, alpha: 1).setFill()
+    NSRect(x: -3, y: -1.25, width: 14, height: 2.5).fill()
+    NSColor(white: 0.82, alpha: 1).setFill()
+    NSRect(x: 10, y: -5, width: 6, height: 10).fill()
+    NSGraphicsContext.restoreGraphicsState()
+}
+
 func mascotImage(_ size: CGFloat) -> NSImage {
     NSImage(size: NSSize(width: size, height: size), flipped: false) { r in
         let p = floor(r.width / 11)
@@ -188,6 +218,7 @@ func mascotImage(_ size: CGFloat) -> NSImage {
 final class ClaudeBarView: NSView {
     var sessions: [Session] = []
     var index = 0
+    var showSessionBadge = true
     var zones: [(NSRect, String)] = []
     var onTap: ((String) -> Void)?
 
@@ -258,16 +289,93 @@ final class ClaudeBarView: NSView {
     private var mx: CGFloat = 30
     private var mdir: CGFloat = 1
     private var lastT = 0.0
+    private var swings = 0.0   // hammer swings made on the current wall (fraction = swing in progress)
+
+    /// Working / thinking: the mascot hammers a brick wall together, column by column from the right,
+    /// stepping back as it grows. A finished wall gets a short cheer, then the next one starts.
+    private func drawBuilding(_ lane: NSRect, p: CGFloat, dt: Double, swingsPerSec: Double, now: Double) {
+        let mw = 11 * p, brickW: CGFloat = 14, brickH: CGFloat = 7
+        let cols = 8, rows = 2, hitsPerBrick = 2
+        let total = cols * rows * hitsPerBrick, impact = 0.8
+        func colX(_ c: Int) -> CGFloat { lane.maxX - 4 - brickW * CGFloat(c + 1) }
+
+        // Walk to the column being built, then swing.
+        let column = min(Int(swings) / (rows * hitsPerBrick), cols - 1)
+        let dist = colX(column) - 2 - mw - mx
+        let walking = abs(dist) > 0.5
+        if walking {
+            let step = min(abs(dist), 75 * CGFloat(dt))
+            mx += dist < 0 ? -step : step
+            mdir = dist < -brickW - 1 ? -1 : 1   // small steps back keep facing the wall
+        } else {
+            mdir = 1
+            swings += dt * swingsPerSec
+            if swings >= Double(total) + 2.5 { swings = 0 }
+        }
+        let cheering = swings >= Double(total)
+        let u = swings.truncatingRemainder(dividingBy: 1)
+        let hits = min(total, Int(swings) + (u >= impact ? 1 : 0))
+
+        // Wall: finished bricks, plus the current one sticking out until it is hammered down.
+        let current = min(Int(swings), total - 1) / hitsPerBrick
+        var currentTop: CGFloat = 0
+        for b in 0...current {
+            let left = max(0, hitsPerBrick * (b + 1) - hits)
+            let y = 1 + CGFloat(b % rows) * brickH + CGFloat(left) * 1.5
+            if b == current { currentTop = y + brickH - 1 }
+            let shade: CGFloat = (b / rows + b % rows) % 2 == 0 ? 0.62 : 0.48
+            (cheering && Int(now * 8) % 2 == 0 ? NSColor.systemYellow
+                : NSColor(srgbRed: shade, green: shade * 0.98, blue: shade * 1.08, alpha: 1)).setFill()
+            NSRect(x: colX(b / rows), y: y, width: brickW - 1, height: brickH - 1).fill()
+        }
+
+        if cheering {
+            let y = 1 + CGFloat(abs(sin(now * 8))) * 4
+            drawMascot(at: NSPoint(x: round(mx), y: round(y)), p: p, facing: 1, legFrame: 0, arms: 3,
+                       blink: false, sitting: false)
+            return
+        }
+
+        // lift: 0 = hammer on the brick, 1 = fully raised
+        var lift: CGFloat = 1
+        if !walking {
+            if u < 0.5 { lift = CGFloat(sin(u / 0.5 * .pi / 2)) }
+            else if u >= impact { lift = 0 }
+            else if u > 0.65 { lift = 1 - CGFloat(pow((u - 0.65) / (impact - 0.65), 2)) }
+        }
+        let y = 1 + (walking ? CGFloat(abs(sin(now * 12 * .pi))) * 2 : lift * 2)
+        drawMascot(at: NSPoint(x: round(mx), y: round(y)), p: p, facing: mdir,
+                   legFrame: walking ? Int(now * 12) % 2 : 0, arms: 0, blink: !walking && lift == 0, sitting: false)
+
+        let hand = NSPoint(x: round(mx) + (mdir > 0 ? mw - 3 : 3), y: y + 12)
+        let raised: CGFloat = 1.9
+        let strike = asin(min(1, max(-1, (currentTop + 5 - hand.y) / 13)))
+        let angle = strike + (raised - strike) * lift
+        drawHammer(hand: hand, angle: mdir > 0 ? angle : .pi - angle)
+
+        // sparks on impact
+        if !walking && u >= impact {
+            let ph = CGFloat((u - impact) / (1 - impact))
+            NSColor.systemYellow.withAlphaComponent(1 - ph).setFill()
+            for (dx, dy) in [(-9, 5), (-4, 10), (5, 10), (10, 5)] as [(CGFloat, CGFloat)] {
+                NSRect(x: colX(column) + brickW / 2 + dx * (0.6 + ph), y: currentTop + dy * ph, width: 2.5, height: 2.5).fill()
+            }
+        }
+    }
 
     private func drawMascotLane(_ lane: NSRect, state: String, now: Double) {
         let p: CGFloat = 5
         let mw = 11 * p
         let dt = lastT == 0 ? 0 : min(0.1, now - lastT)
         lastT = now
-        let speed: CGFloat = ["working": 75, "thinking": 40, "compacting": 22][state] ?? 0
+        let speed: CGFloat = state == "compacting" ? 22 : 0
         let minX = lane.minX + 2, maxX = lane.maxX - mw - 2
         let running = speed > 0
-        if running {
+        let building = state == "working" || state == "thinking"
+        if state == "done" { swings = 0 }   // next turn starts a new wall
+        if building {
+            // drawBuilding moves the mascot
+        } else if running {
             mx += mdir * speed * CGFloat(dt)
             if mx >= maxX { mx = maxX; mdir = -1 }
             if mx <= minX { mx = minX; mdir = 1 }
@@ -279,14 +387,19 @@ final class ClaudeBarView: NSView {
         NSColor(white: 0.22, alpha: 1).setFill()
         NSRect(x: lane.minX, y: 0, width: lane.width, height: 1).fill()
 
+        if building {
+            drawBuilding(lane, p: p, dt: dt, swingsPerSec: state == "working" ? 2 : 1.1, now: now)
+            return
+        }
+
         var y: CGFloat = 1
         var legFrame = 0, arms = 0
         var blink = false, sitting = false
         let stepRate = Double(speed) / 6
         switch state {
-        case "working", "thinking", "compacting":
+        case "compacting":
             legFrame = Int(now * stepRate) % 2
-            y += CGFloat(abs(sin(now * stepRate * .pi))) * (state == "working" ? 4 : 2)
+            y += CGFloat(abs(sin(now * stepRate * .pi))) * 2
             arms = legFrame == 0 ? 1 : 2
             // dust puffs behind the feet
             let behind = mdir > 0 ? mx - 4 : mx + mw + 1
@@ -366,27 +479,31 @@ final class ClaudeBarView: NSView {
             return
         }
 
-        // 1. Mascot lane (runs while Claude works). Tap = minimize to control strip.
+        // 1. Mascot lane (builds while Claude works). Tap = minimize to control strip.
         drawMascotLane(laneR, state: s.state, now: now)
         zones.append((laneR, "icon")); x = laneR.maxX + 6
 
         // 2. State pill
-        let (label, color): (String, NSColor) = {
-            switch s.state {
-            case "waiting": return ("NEEDS YOU", NSColor.systemRed.withAlphaComponent(pulse))
-            case "working": return ("WORKING", NSColor.systemBlue)
-            case "thinking": return ("THINKING", claudeOrange)
-            case "compacting": return ("COMPACTING", NSColor.systemPurple)
-            case "done": return ("YOUR TURN", NSColor.systemGreen.withAlphaComponent(0.85))
-            case "idle": return ("IDLE", NSColor.systemYellow.withAlphaComponent(0.8))
-            default: return ("READY", NSColor(white: 0.35, alpha: 1))
-            }
-        }()
+        let label = ["waiting": "NEEDS YOU", "working": "WORKING", "thinking": "THINKING", "compacting": "COMPACTING",
+                     "done": "YOUR TURN", "idle": "IDLE"][s.state] ?? "READY"
         let stateR = NSRect(x: x, y: 2, width: 104, height: H - 4)
-        pill(stateR, color)
+        pill(stateR, stateColor(s.state, pulse: pulse))
         let la = text(label, 12, .white, weight: .bold)
         draw(la, x: stateR.midX - la.size().width / 2, y: (H - la.size().height) / 2, w: 100)
         zones.append((stateR, "pill")); x = stateR.maxX + 6
+
+        // Badge: how many other sessions are open, in the color of the most urgent one (tap = next session)
+        let others = sessions.filter { $0.id != s.id }
+        let showBadge = showSessionBadge && !others.isEmpty
+        if showBadge {
+            let urgency = ["waiting", "done", "idle", "working", "thinking", "compacting"]
+            let top = urgency.first { st in others.contains { $0.state == st } } ?? "ready"
+            let r = NSRect(x: x, y: 2, width: 34, height: H - 4)
+            pill(r, stateColor(top, pulse: pulse))
+            let t = text("+\(others.count)", 13, .white, weight: .bold, mono: true)
+            draw(t, x: r.midX - t.size().width / 2, y: (H - t.size().height) / 2, w: r.width)
+            zones.append((r, "next")); x = r.maxX + 6
+        }
 
         // Right-hand fixed segments, laid out from the right edge.
         var rx = W - 4
@@ -411,13 +528,13 @@ final class ClaudeBarView: NSView {
         draw(text("\(s.turnTools) tools · \(s.tools) total", 9.5, dim), x: statR.minX + 7, y: 2.5, w: statR.width - 10)
 
         // 5. Tokens: context bar + throughput
-        let tokR = rightSeg(168)
+        let tokR = rightSeg(showBadge ? 148 : 168)   // make some room for the badge
         pill(tokR, seg)
         let window = s.ctx > 200_000 ? 1_000_000 : 200_000
         let frac = min(1, Double(s.ctx) / Double(window))
         let barColor: NSColor = frac > 0.85 ? .systemRed : (frac > 0.6 ? .systemYellow : claudeOrange)
         draw(text("ctx \(fmtTokens(s.ctx)) · \(Int(frac * 100))%", 11, .white, weight: .medium, mono: true),
-             x: tokR.minX + 7, y: 13.5, w: 100)
+             x: tokR.minX + 7, y: 13.5, w: tokR.width - 60)
         draw(text("↓\(fmtTokens(s.out))", 9.5, dim, mono: true), x: tokR.maxX - 52, y: 15, w: 48)
         let track = NSRect(x: tokR.minX + 7, y: 6, width: tokR.width - 62, height: 4)
         pill(track, NSColor(white: 0.3, alpha: 1))
@@ -499,11 +616,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSTouchBarDelegate, 
         set { defaults.set(newValue, forKey: "keepVisibleWhenIdle") }
     }
 
+    var showSessionBadge: Bool {
+        get { defaults.object(forKey: "showSessionBadge") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "showSessionBadge"); barView.showSessionBadge = newValue }
+    }
+
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
 
         touchBar.delegate = self
         touchBar.defaultItemIdentifiers = [mainId]
+        barView.showSessionBadge = showSessionBadge
         barView.onTap = { [weak self] z in self?.handleTap(z) }
 
         trayItem = NSCustomTouchBarItem(identifier: trayId)
@@ -739,6 +862,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTouchBarDelegate, 
         menu.addItem(.separator())
         add(menu, "Show on Touch Bar", #selector(toggleEnabled), isEnabled(), "e")
         add(menu, "Keep Visible When No Session", #selector(toggleKeep), keepVisible, "")
+        add(menu, "Show Other Sessions Badge", #selector(toggleBadge), showSessionBadge, "")
         add(menu, "Return to Previous App After Answering", #selector(toggleReturn), returnToPrevious, "")
         if !AXIsProcessTrusted() {
             add(menu, "⚠ Grant Accessibility (needed for buttons)…", #selector(openAX), false, "")
@@ -755,6 +879,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSTouchBarDelegate, 
     }
 
     @objc func toggleEnabled() { setEnabled(!isEnabled()); tick() }
+    @objc func toggleBadge() { showSessionBadge.toggle(); barView.needsDisplay = true }
     @objc func toggleReturn() { returnToPrevious.toggle() }
     @objc func openAX() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary

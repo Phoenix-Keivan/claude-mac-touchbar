@@ -4,7 +4,7 @@ Turn your MacBook Pro's Touch Bar into a live status display for **Claude Code**
 
 ![Working](docs/working.png)
 
-A small pixel mascot runs while Claude works, jumps and waves when Claude needs you, and sits down when it's your turn.
+A small pixel mascot hammers a wall together while Claude works, jumps and waves when Claude needs you, and sits down when it's your turn.
 
 ---
 
@@ -14,8 +14,9 @@ A small pixel mascot runs while Claude works, jumps and waves when Claude needs 
 
 | Segment | What it shows |
 |---|---|
-| Mascot lane | Animated mascot: runs (working), jogs (thinking), jumps with a red **!** (needs you), sits and blinks (your turn), sleeps (idle) |
+| Mascot lane | Animated mascot: hammers bricks into a wall (working, slower while thinking), jogs (compacting), jumps with a red **!** (needs you), sits and blinks (your turn), sleeps (idle) |
 | Status pill | `WORKING` · `THINKING` · `NEEDS YOU` (pulsing) · `YOUR TURN` · `IDLE` · `COMPACTING` |
+| Sessions badge | `+N` when other Claude Code sessions are open, in the color of the most urgent one (pulsing red = needs you, green = your turn). Tap to switch |
 | Activity | What Claude is doing right now (`Editing · auth/session.ts`, `Running · npm test`, `Searching web · …`) plus your last prompt |
 | Project | Project folder and git branch |
 | Tokens | Context usage bar with % (turns yellow, then red as it fills), total input / output tokens |
@@ -43,6 +44,7 @@ When Claude needs a decision, buttons replace the stats on the right:
 * Appears automatically when a Claude Code session is running and hides when none is, giving you your normal Touch Bar back.
 * Tap the mascot to shrink the display to an icon in the Control Strip. It pops back up by itself when Claude needs a decision.
 * Handles several sessions at once. A session that needs you always takes priority. Tap the project or model segment to switch between sessions.
+* Sessions with no activity for 12 hours are hidden and not counted. They come back as soon as you use them.
 * Takes over the full width of the Touch Bar (Control Strip hidden).
 
 ---
@@ -100,6 +102,7 @@ claude-touchbar quit
 |---|---|
 | Show on Touch Bar | Master on/off switch |
 | Keep Visible When No Session | Keep the bar (with a sleeping mascot) even when no Claude session is running |
+| Show Other Sessions Badge | Show the `+N` badge when more than one session is open (default: on) |
 | Return to Previous App After Answering | After a Touch Bar answer, jump back to the app you were in (default: on) |
 | Open at Login | Start automatically (installs a LaunchAgent) |
 
@@ -110,7 +113,7 @@ claude-touchbar quit
 | Mascot | Shrink to the Control Strip (tap the icon there to restore) |
 | Status pill | Quick replies (your turn), Interrupt (working), or open the terminal (needs you) |
 | Activity text | Bring the session's terminal to the front |
-| Project / model | Next session |
+| Sessions badge / project / model | Next session |
 
 ## How it works
 
