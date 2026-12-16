@@ -4,7 +4,9 @@ Turn your MacBook Pro's Touch Bar into a live status display for **Claude Code**
 
 ![Working](docs/working.png)
 
-A small pixel mascot hammers a wall together while Claude works, jumps and waves when Claude needs you, and sits down when it's your turn.
+![Thinking](docs/thinking.png)
+
+A small pixel mascot hammers a wall together while Claude works, looks up with a thought bubble while it thinks, jumps and waves when Claude needs you, and sits down when it's your turn.
 
 ---
 
@@ -22,6 +24,10 @@ A small pixel mascot hammers a wall together while Claude works, jumps and waves
 | Tokens | Context usage bar with % (turns yellow, then red as it fills), total input / output tokens |
 | Turn stats | Time spent on the current turn, tool calls this turn and in total, running sub-agents |
 | Model | Model name (e.g. `Opus 5.5`) and session switcher when several Claude Code sessions are open |
+
+With other sessions open, the `+N` badge sits next to the status pill (here: two more, and one of them is waiting for your next message):
+
+![Other sessions badge](docs/sessions.png)
 
 **Answer Claude from the Touch Bar**
 
