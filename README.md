@@ -14,7 +14,7 @@ A small pixel mascot hammers a wall together while Claude works, jumps and waves
 
 | Segment | What it shows |
 |---|---|
-| Mascot lane | Animated mascot: hammers bricks into a wall (working, slower while thinking), jogs (compacting), jumps with a red **!** (needs you), sits and blinks (your turn), sleeps (idle) |
+| Mascot lane | Animated mascot: hammers bricks into a wall (working), looks up with a thought bubble (thinking), jogs (compacting), jumps with a red **!** (needs you), sits and blinks (your turn), sleeps (idle) |
 | Status pill | `WORKING` · `THINKING` · `NEEDS YOU` (pulsing) · `YOUR TURN` · `IDLE` · `COMPACTING` |
 | Sessions badge | `+N` when other Claude Code sessions are open, in the color of the most urgent one (pulsing red = needs you, green = your turn). Tap to switch |
 | Activity | What Claude is doing right now (`Editing · auth/session.ts`, `Running · npm test`, `Searching web · …`) plus your last prompt |

@@ -166,7 +166,8 @@ func sparkImage(_ size: CGFloat, color: NSColor, template: Bool = false) -> NSIm
 // MARK: - Pixel mascot
 
 /// Draws the little Claude block creature. 11 x 5 pixel grid, origin = bottom-left of feet.
-func drawMascot(at o: NSPoint, p: CGFloat, facing: CGFloat, legFrame: Int, arms: Int, blink: Bool, sitting: Bool) {
+func drawMascot(at o: NSPoint, p: CGFloat, facing: CGFloat, legFrame: Int, arms: Int, blink: Bool, sitting: Bool,
+                lookUp: Bool = false) {
     func px(_ c: CGFloat, _ r: CGFloat, _ color: NSColor, w: CGFloat = 1, h: CGFloat = 1) {
         let col = facing < 0 ? 11 - c - w : c   // mirror when facing left
         color.setFill()
@@ -181,8 +182,9 @@ func drawMascot(at o: NSPoint, p: CGFloat, facing: CGFloat, legFrame: Int, arms:
     // eyes (look toward travel direction)
     let eyeH: CGFloat = blink ? 0.3 : 1
     let shift: CGFloat = facing != 0 ? 1 : 0
-    px(3 + shift, top + 1 + (1 - eyeH), .black, h: eyeH)
-    px(6 + shift, top + 1 + (1 - eyeH), .black, h: eyeH)
+    let up: CGFloat = lookUp ? 0.6 : 0
+    px(3 + shift, top + 1 - up + (1 - eyeH), .black, h: eyeH)
+    px(6 + shift, top + 1 - up + (1 - eyeH), .black, h: eyeH)
     // legs
     if !sitting {
         let cols: [CGFloat] = legFrame == 0 ? [1, 3, 7, 9] : [2, 4, 6, 8]
@@ -289,27 +291,49 @@ final class ClaudeBarView: NSView {
     private var mx: CGFloat = 30
     private var mdir: CGFloat = 1
     private var lastT = 0.0
+    private var lastWorking = 0.0
     private var swings = 0.0   // hammer swings made on the current wall (fraction = swing in progress)
 
-    /// Working / thinking: the mascot hammers a brick wall together, column by column from the right,
-    /// stepping back as it grows. A finished wall gets a short cheer, then the next one starts.
-    private func drawBuilding(_ lane: NSRect, p: CGFloat, dt: Double, swingsPerSec: Double, now: Double) {
+    /// Thinking: stands still, looks up, with a thought bubble on whichever side has room.
+    private func drawThinking(_ lane: NSRect, p: CGFloat, now: Double) {
+        let mw = 11 * p, bubbleW: CGFloat = 28
+        let side: CGFloat = mx + mw + 8 + bubbleW <= lane.maxX ? 1 : -1
+        let blink = now.truncatingRemainder(dividingBy: 3.1) < 0.15
+        drawMascot(at: NSPoint(x: round(mx), y: 1 + CGFloat(round(sin(now * 2) + 1) / 2)), p: p, facing: side,
+                   legFrame: 0, arms: 0, blink: blink, sitting: false, lookUp: true)
+
+        let edge = side > 0 ? mx + mw : mx   // mascot's side the bubble floats on
+        NSColor(white: 0.9, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: edge + side * 2 - 1.5, y: 17, width: 3, height: 3)).fill()
+        let b = NSRect(x: side > 0 ? edge + 6 : edge - 6 - bubbleW, y: 18, width: bubbleW, height: 11)
+        NSBezierPath(roundedRect: b, xRadius: 5.5, yRadius: 5.5).fill()
+        let lit = Int(now * 2.5) % 4   // dots appear one by one
+        for k in 0..<3 {
+            NSColor(white: k < lit ? 0.15 : 0.72, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: b.minX + 5 + CGFloat(k) * 7, y: b.midY - 2, width: 4, height: 4)).fill()
+        }
+    }
+
+    /// Working: the mascot hammers a brick wall together, column by column from the right,
+    /// stepping back as it grows. Thinking pauses the work and leaves the wall standing. A finished wall gets a short cheer, then the next one starts.
+    private func drawBuilding(_ lane: NSRect, p: CGFloat, dt: Double, thinking: Bool, now: Double) {
         let mw = 11 * p, brickW: CGFloat = 14, brickH: CGFloat = 7
         let cols = 8, rows = 2, hitsPerBrick = 2
         let total = cols * rows * hitsPerBrick, impact = 0.8
+        if thinking && swings == 0 { drawThinking(lane, p: p, now: now); return }
         func colX(_ c: Int) -> CGFloat { lane.maxX - 4 - brickW * CGFloat(c + 1) }
 
         // Walk to the column being built, then swing.
         let column = min(Int(swings) / (rows * hitsPerBrick), cols - 1)
         let dist = colX(column) - 2 - mw - mx
-        let walking = abs(dist) > 0.5
+        let walking = !thinking && abs(dist) > 0.5
         if walking {
             let step = min(abs(dist), 75 * CGFloat(dt))
             mx += dist < 0 ? -step : step
             mdir = dist < -brickW - 1 ? -1 : 1   // small steps back keep facing the wall
-        } else {
+        } else if !thinking || swings >= Double(total) {   // a started cheer always finishes
             mdir = 1
-            swings += dt * swingsPerSec
+            swings += dt * 2
             if swings >= Double(total) + 2.5 { swings = 0 }
         }
         let cheering = swings >= Double(total)
@@ -335,6 +359,8 @@ final class ClaudeBarView: NSView {
                        blink: false, sitting: false)
             return
         }
+
+        if thinking { drawThinking(lane, p: p, now: now); return }
 
         // lift: 0 = hammer on the brick, 1 = fully raised
         var lift: CGFloat = 1
@@ -372,6 +398,9 @@ final class ClaudeBarView: NSView {
         let minX = lane.minX + 2, maxX = lane.maxX - mw - 2
         let running = speed > 0
         let building = state == "working" || state == "thinking"
+        if state == "working" { lastWorking = now }
+        // Keep hammering briefly after a tool call, so quick calls don't flicker between the two poses.
+        let thinking = state == "thinking" && now - lastWorking > 1.5
         if state == "done" { swings = 0 }   // next turn starts a new wall
         if building {
             // drawBuilding moves the mascot
@@ -388,7 +417,7 @@ final class ClaudeBarView: NSView {
         NSRect(x: lane.minX, y: 0, width: lane.width, height: 1).fill()
 
         if building {
-            drawBuilding(lane, p: p, dt: dt, swingsPerSec: state == "working" ? 2 : 1.1, now: now)
+            drawBuilding(lane, p: p, dt: dt, thinking: thinking, now: now)
             return
         }
 
